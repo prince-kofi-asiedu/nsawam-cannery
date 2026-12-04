@@ -21,10 +21,11 @@
 
 ## What this is
 
-This is the night job that reads the day's shift logs, one file per production line per shift, and totals the shippable cases each line produced, with quality-hold cases counted apart. It passes casual use, but under load it is unreliable: the totals are
-sometimes wrong, now and then it crashes, and it leaks resources the longer it runs.
-Your job is to work out why, fix it properly, and prove it is fixed, without changing
-what it reports.
+This is the night job that reads the day's shift logs, one file per production line per
+shift, and totals the shippable cases each line produced, with quality-hold cases counted
+apart. Under load, the original version gave wrong totals, crashed now and then, and leaked
+file handles. [DIAGNOSIS.md](DIAGNOSIS.md) lists those defects and their causes. This README
+explains how each one was fixed, and the stress results show the fixes hold.
 
 ## Running it
 
@@ -45,9 +46,8 @@ java -cp target/classes BatchTally stress 500 8     # runs, then threads
 java -cp target/classes BatchTally generate
 ```
 
-Run `stress` first, before changing anything. It is your evidence: note how many runs
-come out wrong, how many had a worker thread crash, and the count of log readers opened
-and closed. Run it again after each fix.
+`stress` is the evidence. It reports how many runs came out wrong, how many had a worker
+thread crash, and how many log readers were opened and closed.
 
 ## Stress results
 
