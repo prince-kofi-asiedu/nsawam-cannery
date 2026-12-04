@@ -52,19 +52,19 @@ public class BatchTally {
         try (BufferedReader r = openLog(f)) {
             String line;
             while ((line = r.readLine()) != null) {
-                String[] p = line.split(",");
-                String key = p[0];
-                String id = p[1];
-                RecordType type = RecordType.valueOf(p[2]);
-                long value = Long.parseLong(p[3]);
+                String[] fields = line.split(",");
+                String lineId = fields[0];
+                String runId = fields[1];
+                RecordType type = RecordType.valueOf(fields[2]);
+                long cases = Long.parseLong(fields[3]);
                 heldCases += switch (type) {
                     case STANDARD -> {
-                        shippable.merge(key, value, Long::sum);
+                        shippable.merge(lineId, cases, Long::sum);
                         yield 0L;
                     }
                     case QUALITY_HOLD -> {
-                        heldRuns.add(new HeldRun(key, RunId.parse(id), value));
-                        yield value;
+                        heldRuns.add(new HeldRun(lineId, RunId.parse(runId), cases));
+                        yield cases;
                     }
                 };
             }
