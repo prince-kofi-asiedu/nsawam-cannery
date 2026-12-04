@@ -15,7 +15,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 // because held stock cannot be shipped yet, and the held runs are written to a report
 // for the morning shift.
 // Usage: BatchTally [data-dir] [report-path], default data/ and held-runs.csv.
-// StressHarness and DataGenerator, in src/test/java, are the test tools.
 public class BatchTally {
 
     static final Path DEFAULT_DATA_DIR = Paths.get("data");
