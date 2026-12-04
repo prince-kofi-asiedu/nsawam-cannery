@@ -14,7 +14,7 @@ public class DataGenerator {
     private static final int RECORDS_PER_FILE = 60;
 
     public static void main(String[] args) throws IOException {
-        Path data = BatchTally.DATA;
+        Path data = BatchTally.DEFAULT_DATA_DIR;
         Files.createDirectories(data);
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(data, "*.log")) {
             for (Path p : ds) Files.delete(p);

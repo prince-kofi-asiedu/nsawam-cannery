@@ -10,21 +10,32 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 // Nsawam Cannery: nightly production tally.
-// Reads the day's shift logs, one file per production line per shift, and totals
-// how many cases each line produced. Quality-hold cases are counted apart, because
-// held stock cannot be shipped yet. It works most nights. Run "stress" to see the
-// trouble the team keeps hitting.
+// Reads the day's shift logs in parallel, one file per production line per shift, and
+// totals the shippable cases each line produced. Quality-hold cases are counted apart,
+// because held stock cannot be shipped yet, and the held runs are written to a report
+// for the morning shift.
+// Usage: BatchTally [data-dir] [report-path], default data/ and held-runs.csv.
+// StressHarness and DataGenerator, in src/test/java, are the test tools.
 public class BatchTally {
 
-    static final Path DATA = Paths.get("data");
-    static final Path HELD_RUNS_REPORT = Paths.get("held-runs.csv");
+    static final Path DEFAULT_DATA_DIR = Paths.get("data");
+    static final Path DEFAULT_REPORT = Paths.get("held-runs.csv");
+    static final int THREADS = 8;
 
     // Counts every log reader opened and closed. StressHarness reports them.
     static final AtomicInteger READERS_OPENED = new AtomicInteger();
     static final AtomicInteger READERS_CLOSED = new AtomicInteger();
 
+    private final Path dataDir;
+
+    BatchTally(Path dataDir) {
+        this.dataDir = dataDir;
+    }
+
     public static void main(String[] args) throws IOException, InterruptedException {
-        new BatchTally().runOnce();
+        Path dataDir = args.length > 0 ? Paths.get(args[0]) : DEFAULT_DATA_DIR;
+        Path report = args.length > 1 ? Paths.get(args[1]) : DEFAULT_REPORT;
+        new BatchTally(dataDir).runOnce(report);
     }
 
     // Read one log file and return its shippable totals, held cases and held runs.
@@ -89,10 +100,10 @@ public class BatchTally {
         }
     }
 
-    void runOnce() throws IOException, InterruptedException {
+    void runOnce(Path report) throws IOException, InterruptedException {
         // A failed night must leave no list rather than yesterday's.
-        Files.deleteIfExists(HELD_RUNS_REPORT);
-        TallyResult result = tally(8);
+        Files.deleteIfExists(report);
+        TallyResult result = tally(THREADS);
         System.out.println("Shippable cases per line:");
         result.totals().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
@@ -100,8 +111,8 @@ public class BatchTally {
         System.out.println("Held cases: " + result.heldCases()
                 + " (" + result.heldRuns().size() + " held runs)");
         System.out.println("Grand shippable total: " + result.grand());
-        writeHeldRuns(result.heldRuns(), HELD_RUNS_REPORT);
-        System.out.println("Held runs can be viewed in " + HELD_RUNS_REPORT);
+        writeHeldRuns(result.heldRuns(), report);
+        System.out.println("Held runs can be viewed in " + report);
     }
 
     // Writes the held-run list for the morning shift. The list goes to a temp file first
@@ -110,7 +121,9 @@ public class BatchTally {
         StringBuilder text = new StringBuilder("line,run,cases\n");
         heldRuns.stream().sorted(HeldRun.SHIFT_ORDER).forEach(h ->
                 text.append(h.line()).append(',').append(h.runId()).append(',').append(h.cases()).append('\n'));
-        Path tmp = Files.createTempFile(report.toAbsolutePath().getParent(), "held-runs", ".tmp");
+        Path dir = report.toAbsolutePath().getParent();
+        if (dir == null) throw new IllegalArgumentException("report path has no parent folder: " + report);
+        Path tmp = Files.createTempFile(dir, "held-runs", ".tmp");
         try {
             Files.writeString(tmp, text, StandardCharsets.UTF_8);
             Files.move(tmp, report, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -130,9 +143,9 @@ public class BatchTally {
         };
     }
 
-    static List<Path> listData() throws IOException {
+    List<Path> listData() throws IOException {
         List<Path> out = new ArrayList<>();
-        try (DirectoryStream<Path> ds = Files.newDirectoryStream(DATA, "*.log")) {
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dataDir, "*.log")) {
             for (Path p : ds) out.add(p);
         }
         return out;

@@ -8,7 +8,7 @@ public class StressHarness {
     public static void main(String[] args) throws IOException, InterruptedException {
         int runs = args.length > 0 ? Integer.parseInt(args[0]) : 200;
         int threads = args.length > 1 ? Integer.parseInt(args[1]) : 16;
-        String[] e = Files.readString(BatchTally.DATA.resolve("EXPECTED.txt")).trim().split(",");
+        String[] e = Files.readString(BatchTally.DEFAULT_DATA_DIR.resolve("EXPECTED.txt")).trim().split(",");
         long expGrand = Long.parseLong(e[0]), expScalar = Long.parseLong(e[1]);
         int expWarnings = Integer.parseInt(e[2]);
         BatchTally.READERS_OPENED.set(0);
@@ -17,7 +17,7 @@ public class StressHarness {
         for (int i = 0; i < runs; i++) {
             TallyResult result;
             try {
-                result = new BatchTally().tally(threads);
+                result = new BatchTally(BatchTally.DEFAULT_DATA_DIR).tally(threads);
             } catch (IOException | RuntimeException ex) {
                 crashedRuns++;
                 if (shown++ < 10) System.out.println("run " + i + ": a worker thread crashed (" + ex.getMessage() + ")");

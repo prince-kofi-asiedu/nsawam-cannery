@@ -1,7 +1,6 @@
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// A run ID is <line>-S<shift>-<run>, for example LINE_A-S12-3.
 public record RunId(String text, int shift, int run) {
 
     private static final Pattern FORMAT = Pattern.compile(".+-S(\\d{1,9})-(\\d{1,9})");
