@@ -1,8 +1,10 @@
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -17,6 +19,7 @@ public class BatchTally {
     static final int FILES = 150;
     static final int RECORDS_PER_FILE = 60;
     static final Path DATA = Paths.get("data");
+    static final Path HELD_RUNS_REPORT = Paths.get("held-runs.csv");
 
     // Counts every log reader opened and closed. The stress mode reports them.
     static final AtomicInteger READERS_OPENED = new AtomicInteger();
@@ -32,11 +35,11 @@ public class BatchTally {
         }
     }
 
-    // Read one log file and return its shippable totals, held cases and held-run notes.
+    // Read one log file and return its shippable totals, held cases and held runs.
     FileResult processFile(Path f) throws IOException {
         Map<String, Long> shippable = new HashMap<>();
         long heldCases = 0;
-        List<String> warnings = new ArrayList<>();
+        List<HeldRun> heldRuns = new ArrayList<>();
         try (BufferedReader r = openLog(f)) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -49,11 +52,11 @@ public class BatchTally {
                     shippable.merge(key, value, Long::sum);
                 } else if (type == RecordType.QUALITY_HOLD) {
                     heldCases += value;
-                    warnings.add("Held: " + value + " cases on " + key + ", run " + id);
+                    heldRuns.add(new HeldRun(key, id, value));
                 }
             }
         }
-        return new FileResult(shippable, heldCases, warnings);
+        return new FileResult(shippable, heldCases, heldRuns);
     }
 
     TallyResult tally(int threads) throws IOException, InterruptedException {
@@ -65,7 +68,7 @@ public class BatchTally {
 
             Map<String, Long> totals = new HashMap<>();
             long heldCases = 0L;
-            Set<String> warnings = new HashSet<>();
+            Set<HeldRun> heldRuns = new HashSet<>();
             for (int i = 0; i < futures.size(); i++) {
                 Path f = files.get(i);
                 FileResult part;
@@ -82,23 +85,42 @@ public class BatchTally {
                 }
                 part.shippable().forEach((line, cases) -> totals.merge(line, cases, Long::sum));
                 heldCases += part.heldCases();
-                warnings.addAll(part.warnings());
+                heldRuns.addAll(part.heldRuns());
             }
-            return new TallyResult(totals, heldCases, warnings);
+            return new TallyResult(totals, heldCases, heldRuns);
         } finally {
             shutdownAndAwaitTermination(pool);
         }
     }
 
     void runOnce() throws IOException, InterruptedException {
+        // A failed night must leave no list rather than yesterday's.
+        Files.deleteIfExists(HELD_RUNS_REPORT);
         TallyResult result = tally(8);
         System.out.println("Shippable cases per line:");
         result.totals().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .forEach(e -> System.out.println("  " + e.getKey() + ": " + e.getValue()));
         System.out.println("Held cases: " + result.heldCases()
-                + " (" + result.warnings().size() + " held runs)");
+                + " (" + result.heldRuns().size() + " held runs)");
         System.out.println("Grand shippable total: " + result.grand());
+        writeHeldRuns(result.heldRuns(), HELD_RUNS_REPORT);
+        System.out.println("Held runs can be viewed in " + HELD_RUNS_REPORT);
+    }
+
+    // Writes the held-run list for the morning shift. The list goes to a temp file first
+    // and is moved into place in one step, so the report is never seen half-written.
+    static void writeHeldRuns(Set<HeldRun> heldRuns, Path report) throws IOException {
+        StringBuilder text = new StringBuilder("line,run,cases\n");
+        heldRuns.stream().sorted(HeldRun.SHIFT_ORDER).forEach(h ->
+                text.append(h.line()).append(',').append(h.runId()).append(',').append(h.cases()).append('\n'));
+        Path tmp = Files.createTempFile(report.toAbsolutePath().getParent(), "held-runs", ".tmp");
+        try {
+            Files.writeString(tmp, text, StandardCharsets.UTF_8);
+            Files.move(tmp, report, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
     static BufferedReader openLog(Path f) throws IOException {
@@ -187,13 +209,13 @@ public class BatchTally {
             }
             long heldCases = result.heldCases();
             long grand = result.grand();
-            long warningsSize = result.warnings().size();
-            boolean bad = grand != expGrand || heldCases != expScalar || warningsSize != expWarnings;
+            long heldRunsSize = result.heldRuns().size();
+            boolean bad = grand != expGrand || heldCases != expScalar || heldRunsSize != expWarnings;
             if (bad) {
                 wrong++;
                 if (shown++ < 10) {
                     System.out.println("run " + i + ": grand " + grand + " (expected " + expGrand + "), held cases "
-                            + heldCases + " (expected " + expScalar + "), held-run notes " + warningsSize
+                            + heldCases + " (expected " + expScalar + "), held-run notes " + heldRunsSize
                             + " (expected " + expWarnings + ")");
                 }
             }
