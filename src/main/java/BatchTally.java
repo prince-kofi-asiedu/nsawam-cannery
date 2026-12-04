@@ -54,7 +54,7 @@ public class BatchTally {
                         yield 0L;
                     }
                     case QUALITY_HOLD -> {
-                        heldRuns.add(new HeldRun(key, id, value));
+                        heldRuns.add(new HeldRun(key, RunId.parse(id), value));
                         yield value;
                     }
                 };
