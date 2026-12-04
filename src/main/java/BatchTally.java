@@ -70,8 +70,20 @@ public class BatchTally {
             Map<String, Long> totals = new HashMap<>();
             long heldCases = 0L;
             Set<String> warnings = new HashSet<>();
-            for (Future<FileResult> future: futures) {
-                FileResult part = future.get();
+            for (int i = 0; i < futures.size(); i++) {
+                Path f = files.get(i);
+                FileResult part;
+                try {
+                    part = futures.get(i).get();
+                } catch (ExecutionException e) {
+                    pool.shutdownNow();
+                    switch (e.getCause()) {
+                        case IOException io -> throw new IOException(f + ": " + io, io);
+                        case RuntimeException re -> throw new IllegalStateException(f + ": " + re, re);
+                        case Error err -> throw err;
+                        case Throwable t -> throw new IllegalStateException(f + ": " + t, t);
+                    }
+                }
                 part.shippable().forEach((line, cases) -> totals.merge(line, cases, Long::sum));
                 heldCases += part.heldCases();
                 warnings.addAll(part.warnings());
@@ -165,30 +177,33 @@ public class BatchTally {
         String[] e = Files.readString(DATA.resolve("EXPECTED.txt")).trim().split(",");
         long expGrand = Long.parseLong(e[0]), expScalar = Long.parseLong(e[1]);
         int expWarnings = Integer.parseInt(e[2]);
-        AtomicInteger crashedWorkers = new AtomicInteger();
-        Thread.setDefaultUncaughtExceptionHandler((t, ex) -> crashedWorkers.incrementAndGet());
         READERS_OPENED.set(0);
         READERS_CLOSED.set(0);
         int wrong = 0, crashedRuns = 0, shown = 0;
         for (int i = 0; i < runs; i++) {
-            int before = crashedWorkers.get();
-            BatchTally job = new BatchTally();
-            TallyResult result = job.tally(threads);
+            TallyResult result;
+            try {
+                result = new BatchTally().tally(threads);
+            } catch (IOException | RuntimeException ex) {
+                crashedRuns++;
+                if (shown++ < 10) System.out.println("run " + i + ": a worker thread crashed (" + ex.getMessage() + ")");
+                continue;
+            }
             long heldCases = result.heldCases();
             long grand = result.grand();
             long warningsSize = result.warnings().size();
-            boolean crashed = crashedWorkers.get() > before;
             boolean bad = grand != expGrand || heldCases != expScalar || warningsSize != expWarnings;
-            if (crashed) crashedRuns++;
-            if (bad) wrong++;
-            if ((crashed || bad) && shown++ < 10) {
-                System.out.println("run " + i + ": grand " + grand + " (expected " + expGrand + "), held cases "
-                        + heldCases + " (expected " + expScalar + "), held-run notes " + warningsSize
-                        + " (expected " + expWarnings + ")" + (crashed ? ", a worker thread crashed" : ""));
+            if (bad) {
+                wrong++;
+                if (shown++ < 10) {
+                    System.out.println("run " + i + ": grand " + grand + " (expected " + expGrand + "), held cases "
+                            + heldCases + " (expected " + expScalar + "), held-run notes " + warningsSize
+                            + " (expected " + expWarnings + ")");
+                }
             }
         }
         System.out.println("--- " + runs + " runs on " + threads + " threads: " + wrong + " wrong, "
-                + crashedRuns + " with a crashed worker, " + (runs - wrong) + " correct");
+                + crashedRuns + " with a crashed worker, " + (runs - wrong - crashedRuns) + " correct");
         System.out.println("--- log readers opened: " + READERS_OPENED.get() + ", closed: " + READERS_CLOSED.get());
     }
 }
