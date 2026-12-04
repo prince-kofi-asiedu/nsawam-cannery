@@ -30,23 +30,35 @@ explains how each one was fixed, and the stress results show the fixes hold.
 
 ## Running it
 
-Plain Java, no external dependencies. You need JDK 21. Sample data is already in `data/`.
+You need JDK 21, and Maven for the build and tests. Sample data is already in `data/`.
+
+With Maven:
 
 ```bash
-javac -d target/classes src/main/java/*.java
-javac -cp target/classes -d target/test-classes src/test/java/*.java
+# compile both folders, run the JUnit tests and build target/nsawam-cannery.jar
+mvn package
+mvn test            # run the tests only
 
 # run the job once: prints the line totals and writes the held-run list
 # (defaults: reads data/, writes held-runs.csv)
-java -cp target/classes BatchTally [data-dir] [report-path]
+java -cp target/nsawam-cannery.jar BatchTally [data-dir] [report-path]
 
-# reproduce the failures: runs the job many times on data/ and compares each
-# result with data/EXPECTED.txt (default 200 runs on 16 threads)
+# the test tools are not in the jar, so run them from the compiled folders.
+# StressHarness runs the job many times on data/ and compares each result with
+# data/EXPECTED.txt (default 200 runs on 16 threads)
 java -cp target/classes:target/test-classes StressHarness
 java -cp target/classes:target/test-classes StressHarness 500 8     # runs, then threads
 
-# regenerate the sample data (optional; rewrites data/ and the expected answer)
+# regenerate the sample data (optional; rewrites data/ and the expected answers)
 java -cp target/classes:target/test-classes DataGenerator
+```
+
+Without Maven, `javac` builds the job and the two test tools, but not the JUnit tests:
+
+```bash
+javac -d target/classes src/main/java/*.java
+javac -cp target/classes -d target/test-classes src/test/java/StressHarness.java src/test/java/DataGenerator.java
+java -cp target/classes BatchTally [data-dir] [report-path]
 ```
 
 On Windows, `java` separates classpath entries with `;`. Quote the classpath in
@@ -63,9 +75,7 @@ With `:` on Windows, `java` fails with `Could not find or load main class Stress
 
 `StressHarness` and `DataGenerator` always use `data/`. Only `BatchTally` takes a data folder.
 
-With Maven, `mvn test` runs the JUnit 5 tests in `src/test/java`, and `mvn package` runs
-them too before it builds `target/nsawam-cannery.jar`, which holds only the job's classes.
-The tests cover `processFile` on good, short and non-numeric lines, the held-run sort order,
+The JUnit tests cover `processFile` on good, short and non-numeric lines, the held-run sort order,
 `writeHeldRuns`, and the shippable total of each line against `data/EXPECTED_LINES.txt`.
 
 `StressHarness` is the evidence for the concurrency fixes. It reports how many runs came out
