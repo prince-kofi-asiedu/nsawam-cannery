@@ -48,12 +48,16 @@ public class BatchTally {
                 String id = p[1];
                 RecordType type = RecordType.valueOf(p[2]);
                 long value = Long.parseLong(p[3]);
-                if (type == RecordType.STANDARD) {
-                    shippable.merge(key, value, Long::sum);
-                } else if (type == RecordType.QUALITY_HOLD) {
-                    heldCases += value;
-                    heldRuns.add(new HeldRun(key, id, value));
-                }
+                heldCases += switch (type) {
+                    case STANDARD -> {
+                        shippable.merge(key, value, Long::sum);
+                        yield 0L;
+                    }
+                    case QUALITY_HOLD -> {
+                        heldRuns.add(new HeldRun(key, id, value));
+                        yield value;
+                    }
+                };
             }
         }
         return new FileResult(shippable, heldCases, heldRuns);
