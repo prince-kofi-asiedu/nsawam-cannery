@@ -1,8 +1,23 @@
 # Nsawam Cannery: Nightly Production Tally
 
-Starter repository for the **Java Advanced** applied lab. Read the lab brief
-alongside this repository; it explains the business, what you must deliver, and how
-your work is assessed.
+## Contents
+
+- [What this is](#what-this-is)
+- [Running it](#running-it)
+- [Stress results](#stress-results)
+- [Design decisions](#design-decisions)
+  1. [Workers return results instead of sharing state](#1-workers-return-results-instead-of-sharing-state)
+  2. [`submit` and futures instead of `execute`](#2-submit-and-futures-instead-of-execute)
+  3. [List the files first, then process them](#3-list-the-files-first-then-process-them)
+  4. [Readers are always closed](#4-readers-are-always-closed)
+  5. [Oracle's two-phase shutdown](#5-oracles-two-phase-shutdown)
+  6. [Record types are an enum, checked by a switch expression](#6-record-types-are-an-enum-checked-by-a-switch-expression)
+  7. [A failed file stops the run and names the file](#7-a-failed-file-stops-the-run-and-names-the-file)
+  8. [Methods declare the exceptions they really throw](#8-methods-declare-the-exceptions-they-really-throw)
+  9. [Held runs are `HeldRun` records, not strings](#9-held-runs-are-heldrun-records-not-strings)
+  10. [Improvement: the held-run list is written to `held-runs.csv`](#10-improvement-the-held-run-list-is-written-to-held-runscsv)
+  - [Adding rework runs safely](#adding-rework-runs-safely)
+- [Diagnosis](DIAGNOSIS.md), committed before the first code change
 
 ## What this is
 
@@ -34,16 +49,6 @@ Run `stress` first, before changing anything. It is your evidence: note how many
 come out wrong, how many had a worker thread crash, and the count of log readers opened
 and closed. Run it again after each fix.
 
-## What to hand in
-
-| Deliverable | Where |
-|---|---|
-| Diagnosis, committed before the first code change | [DIAGNOSIS.md](DIAGNOSIS.md) (commit `997c05c`) |
-| Corrected version, right under load | `src/main/java/` |
-| Before and after stress results | [Stress results](#stress-results) below |
-| Design rationale | [Design decisions](#design-decisions) below |
-| One improvement | [Decision 10](#10-improvement-the-held-run-list-is-written-to-held-runscsv): the held-run report |
-
 ## Stress results
 
 Correct answer (`data/EXPECTED.txt`): 822,257 shippable cases, 73,815 held cases,
@@ -56,7 +61,7 @@ Correct answer (`data/EXPECTED.txt`): 822,257 shippable cases, 73,815 held cases
 | `stress 200 2` | 200 of 200 | 7 to 14 | 30,000 / 0 | 0 of 200 | 0 | 30,000 / 30,000 |
 | `stress 200 1` | 0 of 200 | 0 | 30,000 / 0 | 0 of 200 | 0 | 30,000 / 30,000 |
 
-After: `stress` was run 3 times and `stress 500 8` twice, all with the same result.
+After: `stress` was run 5 times and `stress 500 8` 5 times, all with the same result.
 
 ```text
 $ java -cp target/classes BatchTally stress
