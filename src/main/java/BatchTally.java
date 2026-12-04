@@ -16,23 +16,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 // trouble the team keeps hitting.
 public class BatchTally {
 
-    static final int FILES = 150;
-    static final int RECORDS_PER_FILE = 60;
     static final Path DATA = Paths.get("data");
     static final Path HELD_RUNS_REPORT = Paths.get("held-runs.csv");
 
-    // Counts every log reader opened and closed. The stress mode reports them.
+    // Counts every log reader opened and closed. StressHarness reports them.
     static final AtomicInteger READERS_OPENED = new AtomicInteger();
     static final AtomicInteger READERS_CLOSED = new AtomicInteger();
 
     public static void main(String[] args) throws IOException, InterruptedException {
-        String cmd = args.length > 0 ? args[0] : "run";
-        switch (cmd) {
-            case "generate" -> generate();
-            case "stress" -> stress(args.length > 1 ? Integer.parseInt(args[1]) : 200,
-                                    args.length > 2 ? Integer.parseInt(args[2]) : 16);
-            default -> new BatchTally().runOnce();
-        }
+        new BatchTally().runOnce();
     }
 
     // Read one log file and return its shippable totals, held cases and held runs.
@@ -159,73 +151,5 @@ public class BatchTally {
             pool.shutdownNow();
             Thread.currentThread().interrupt();
         }
-    }
-
-    // ---------------------------------------------------------------- generate
-    static void generate() throws IOException {
-        Files.createDirectories(DATA);
-        try (DirectoryStream<Path> ds = Files.newDirectoryStream(DATA, "*.log")) {
-            for (Path p : ds) Files.delete(p);
-        }
-        Random rnd = new Random(42);
-        long expectedGrand = 0, expectedScalar = 0;
-        Set<String> expectedWarnings = new HashSet<>();
-        for (int i = 0; i < FILES; i++) {
-            StringBuilder sb = new StringBuilder();
-            String lineId = "LINE_" + (char) ('A' + (i % 3));
-            int shift = i / 3 + 1;
-            for (int j = 0; j < RECORDS_PER_FILE; j++) {
-                String runId = lineId + "-S" + shift + "-" + (j + 1);
-                long cases = 40 + rnd.nextInt(121);
-                if (rnd.nextInt(12) == 0) {
-                    sb.append(lineId).append(',').append(runId).append(",QUALITY_HOLD,").append(cases).append('\n');
-                    expectedScalar += cases;
-                    expectedWarnings.add("Held: " + cases + " cases on " + lineId + ", run " + runId);
-                } else {
-                    sb.append(lineId).append(',').append(runId).append(",STANDARD,").append(cases).append('\n');
-                    expectedGrand += cases;
-                }
-            }
-            Files.writeString(DATA.resolve(String.format("%s_shift%02d.log", lineId, shift)), sb.toString());
-        }
-        Files.writeString(DATA.resolve("EXPECTED.txt"),
-                expectedGrand + "," + expectedScalar + "," + expectedWarnings.size() + "\n");
-        System.out.println("Generated " + FILES + " files. Expected: grand total " + expectedGrand
-                + ", held cases " + expectedScalar + ", " + expectedWarnings.size() + " held-run notes.");
-    }
-
-    // ---------------------------------------------------------------- stress
-    static void stress(int runs, int threads) throws IOException, InterruptedException {
-        String[] e = Files.readString(DATA.resolve("EXPECTED.txt")).trim().split(",");
-        long expGrand = Long.parseLong(e[0]), expScalar = Long.parseLong(e[1]);
-        int expWarnings = Integer.parseInt(e[2]);
-        READERS_OPENED.set(0);
-        READERS_CLOSED.set(0);
-        int wrong = 0, crashedRuns = 0, shown = 0;
-        for (int i = 0; i < runs; i++) {
-            TallyResult result;
-            try {
-                result = new BatchTally().tally(threads);
-            } catch (IOException | RuntimeException ex) {
-                crashedRuns++;
-                if (shown++ < 10) System.out.println("run " + i + ": a worker thread crashed (" + ex.getMessage() + ")");
-                continue;
-            }
-            long heldCases = result.heldCases();
-            long grand = result.grand();
-            long heldRunsSize = result.heldRuns().size();
-            boolean bad = grand != expGrand || heldCases != expScalar || heldRunsSize != expWarnings;
-            if (bad) {
-                wrong++;
-                if (shown++ < 10) {
-                    System.out.println("run " + i + ": grand " + grand + " (expected " + expGrand + "), held cases "
-                            + heldCases + " (expected " + expScalar + "), held-run notes " + heldRunsSize
-                            + " (expected " + expWarnings + ")");
-                }
-            }
-        }
-        System.out.println("--- " + runs + " runs on " + threads + " threads: " + wrong + " wrong, "
-                + crashedRuns + " with a crashed worker, " + (runs - wrong - crashedRuns) + " correct");
-        System.out.println("--- log readers opened: " + READERS_OPENED.get() + ", closed: " + READERS_CLOSED.get());
     }
 }
