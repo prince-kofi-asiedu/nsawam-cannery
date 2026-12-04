@@ -105,6 +105,7 @@ public class BatchTally {
                 + " (" + result.heldRuns().size() + " held runs)");
         System.out.println("Grand shippable total: " + result.grand());
         writeHeldRuns(result.heldRuns(), HELD_RUNS_REPORT);
+        System.out.println("Held runs can be viewed in " + HELD_RUNS_REPORT);
     }
 
     // Writes the held-run list for the morning shift. The list goes to a temp file first
