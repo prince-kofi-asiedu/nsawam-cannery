@@ -105,8 +105,9 @@ public class BatchTally {
     }
 
     static BufferedReader openLog(Path f) throws IOException {
+        BufferedReader in = Files.newBufferedReader(f);
         READERS_OPENED.incrementAndGet();
-        return new BufferedReader(Files.newBufferedReader(f)) {
+        return new BufferedReader(in) {
             @Override public void close() throws IOException {
                 READERS_CLOSED.incrementAndGet();
                 super.close();
