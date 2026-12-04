@@ -3,6 +3,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 // Nsawam Cannery: nightly production tally.
 // Reads the day's shift logs, one file per production line per shift, and totals
@@ -16,9 +17,9 @@ public class BatchTally {
     static final Path DATA = Paths.get("data");
 
     // Shared tallies. These are final, so they are safe to share... right?
-    final Map<String, Long> totals = new HashMap<>();   // shippable cases per production line
-    long heldCases = 0;                                   // quality-hold cases, counted apart
-    final List<String> warnings = new ArrayList<>();     // one note per held run, for the morning shift
+    final Map<String, Long> totals = new ConcurrentHashMap<>();   // shippable cases per production line
+    final AtomicLong heldCases = new AtomicLong();                                   // quality-hold cases, counted apart
+    final Set<String> warnings = ConcurrentHashMap.newKeySet();     // one note per held run, for the morning shift
 
     // Counts every log reader opened and closed. The stress mode reports them.
     static final AtomicInteger READERS_OPENED = new AtomicInteger();
@@ -46,9 +47,9 @@ public class BatchTally {
                 String type = p[2];
                 long value = Long.parseLong(p[3]);
                 if (type.equals("STANDARD")) {
-                    totals.put(key, totals.getOrDefault(key, 0L) + value);
+                    totals.merge(key, value, Long::sum);
                 } else if (type.equals("QUALITY_HOLD")) {
-                    heldCases = heldCases + value;
+                      heldCases.addAndGet(value);
                     addWarning("Held: " + value + " cases on " + key + ", run " + id);
                 }
             }
@@ -58,15 +59,11 @@ public class BatchTally {
     }
 
     void addWarning(String msg) {
-        boolean seen = false;
-        for (String w : warnings) {
-            if (w.equals(msg)) { seen = true; break; }
-        }
-        if (!seen) warnings.add(msg);
+        warnings.add(msg);
     }
 
     long tally(int threads) throws Exception {
-        totals.clear(); heldCases = 0; warnings.clear();
+        totals.clear(); heldCases.set(0); warnings.clear();
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         for (Path f : listData()) pool.execute(() -> processFile(f));
         pool.shutdown();
@@ -151,12 +148,12 @@ public class BatchTally {
             BatchTally job = new BatchTally();
             long grand = job.tally(threads);
             boolean crashed = crashedWorkers.get() > before;
-            boolean bad = grand != expGrand || job.heldCases != expScalar || job.warnings.size() != expWarnings;
+            boolean bad = grand != expGrand || job.heldCases.get() != expScalar || job.warnings.size() != expWarnings;
             if (crashed) crashedRuns++;
             if (bad) wrong++;
             if ((crashed || bad) && shown++ < 10) {
                 System.out.println("run " + i + ": grand " + grand + " (expected " + expGrand + "), held cases "
-                        + job.heldCases + " (expected " + expScalar + "), held-run notes " + job.warnings.size()
+                        + job.heldCases.get() + " (expected " + expScalar + "), held-run notes " + job.warnings.size()
                         + " (expected " + expWarnings + ")" + (crashed ? ", a worker thread crashed" : ""));
             }
         }
