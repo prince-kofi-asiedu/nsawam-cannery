@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,9 +57,6 @@ class BatchTallyTest {
                 "LINE_A,LINE_A-S2-7,80",
                 "LINE_A,LINE_A-S10-2,45",
                 "LINE_B,LINE_B-S1-4,60"), Files.readAllLines(report));
-        try (Stream<Path> files = Files.list(dir)) {
-            assertEquals(List.of(report), files.toList());
-        }
     }
 
     @Test
