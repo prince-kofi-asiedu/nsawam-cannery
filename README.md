@@ -49,7 +49,16 @@ java -cp target/classes:target/test-classes StressHarness 500 8     # runs, then
 java -cp target/classes:target/test-classes DataGenerator
 ```
 
-On Windows, separate the classpath with `;` in place of `:`.
+On Windows (PowerShell, cmd or Git Bash), `java` separates classpath entries with `;`.
+Quote the classpath, or the shell reads `;` as the end of the command:
+
+```powershell
+java -cp "target/classes;target/test-classes" StressHarness
+java -cp "target/classes;target/test-classes" StressHarness 500 8
+java -cp "target/classes;target/test-classes" DataGenerator
+```
+
+With `:` on Windows, `java` fails with `Could not find or load main class StressHarness`.
 
 `StressHarness` is the evidence. It reports how many runs came out wrong, how many had a worker
 thread crash, and how many log readers were opened and closed.
