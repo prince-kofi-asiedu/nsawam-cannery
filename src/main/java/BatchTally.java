@@ -19,11 +19,6 @@ public class BatchTally {
     static final int RECORDS_PER_FILE = 60;
     static final Path DATA = Paths.get("data");
 
-    // Shared tallies. These are final, so they are safe to share... right?
-    final Map<String, Long> totals = new ConcurrentHashMap<>();   // shippable cases per production line
-    final AtomicLong heldCases = new AtomicLong();                                   // quality-hold cases, counted apart
-    final Set<String> warnings = ConcurrentHashMap.newKeySet();     // one note per held run, for the morning shift
-
     // Counts every log reader opened and closed. The stress mode reports them.
     static final AtomicInteger READERS_OPENED = new AtomicInteger();
     static final AtomicInteger READERS_CLOSED = new AtomicInteger();
@@ -39,7 +34,10 @@ public class BatchTally {
     }
 
     // Read one log file and add its records to the shared tallies.
-    void processFile(Path f) {
+    FileResult processFile(Path f) {
+        Map<String, Long> shippable = new HashMap<>();
+        long heldCases = 0;
+        List<String> warnings = new ArrayList<>();
         try(BufferedReader r = openLog(f)) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -49,38 +47,50 @@ public class BatchTally {
                 RecordType type = RecordType.valueOf(p[2]);
                 long value = Long.parseLong(p[3]);
                 if (type == RecordType.STANDARD) {
-                    totals.merge(key, value, Long::sum);
+                    shippable.merge(key, value, Long::sum);
                 } else if (type == RecordType.QUALITY_HOLD) {
-                      heldCases.addAndGet(value);
-                    addWarning("Held: " + value + " cases on " + key + ", run " + id);
+                      heldCases += value;
+                      warnings.add("Held: " + value + " cases on " + key + ", run " + id);
                 }
             }
         } catch (IOException e) {
             System.out.println("could not read " + f + ": " + e.getMessage());
         }
+        return new FileResult(shippable, heldCases, warnings);
     }
 
-    void addWarning(String msg) {
-        warnings.add(msg);
-    }
-
-    long tally(int threads) throws Exception {
-        totals.clear(); heldCases.set(0); warnings.clear();
+    TallyResult tally(int threads) throws Exception {
+        List<Path> files = listData();
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        for (Path f : listData()) pool.execute(() -> processFile(f));
-        pool.shutdown();
-        pool.awaitTermination(1, TimeUnit.MINUTES);
-        long grand = 0;
-        for (long v : totals.values()) grand += v;
-        return grand;
+        try {
+            List<Future<FileResult>> futures = new ArrayList<>();
+            for (Path f : files) futures.add(pool.submit(() -> processFile(f)));
+
+            Map<String, Long> totals = new HashMap<>();
+            long heldCases = 0L;
+            Set<String> warnings = new HashSet<>();
+            for (Future<FileResult> future: futures) {
+                FileResult part = future.get();
+                part.shippable().forEach((line, cases) -> totals.merge(line, cases, Long::sum));
+                heldCases += part.heldCases();
+                warnings.addAll(part.warnings());
+            }
+            return new TallyResult(totals, heldCases, warnings);
+        } finally {
+            shutdownAndAwaitTermination(pool);
+        }
+
     }
 
     void runOnce() throws Exception {
-        long grand = tally(8);
+        TallyResult result = tally(8);
         System.out.println("Shippable cases per line:");
-        new TreeMap<>(totals).forEach((k, v) -> System.out.println("  " + k + ": " + v));
-        System.out.println("Held cases: " + heldCases + " (" + warnings.size() + " held runs)");
-        System.out.println("Grand shippable total: " + grand);
+        result.totals().entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(e -> System.out.println("  " + e.getKey() + ": " + e.getValue()));
+        System.out.println("Held cases: " + result.heldCases()
+                + " (" + result.warnings().size() + " held runs)");
+        System.out.println("Grand shippable total: " + result.grand());
     }
 
     static BufferedReader openLog(Path f) throws IOException {
@@ -98,8 +108,22 @@ public class BatchTally {
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(DATA, "*.log")) {
             for (Path p : ds) out.add(p);
         }
-        out.sort(Comparator.naturalOrder());
         return out;
+    }
+
+    static void shutdownAndAwaitTermination(ExecutorService pool) {
+        pool.shutdown();
+        try {
+            if (!pool.awaitTermination(1, TimeUnit.MINUTES)) {
+                pool.shutdownNow();
+                if (!pool.awaitTermination(1, TimeUnit.MINUTES)) {
+                    System.err.println("Worker pool did not terminate");
+                }
+            }
+        } catch (InterruptedException e) {
+            pool.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     // ---------------------------------------------------------------- generate
@@ -148,14 +172,17 @@ public class BatchTally {
         for (int i = 0; i < runs; i++) {
             int before = crashedWorkers.get();
             BatchTally job = new BatchTally();
-            long grand = job.tally(threads);
+            TallyResult result = job.tally(threads);
+            long heldCases = result.heldCases();
+            long grand = result.grand();
+            long warningsSize = result.warnings().size();
             boolean crashed = crashedWorkers.get() > before;
-            boolean bad = grand != expGrand || job.heldCases.get() != expScalar || job.warnings.size() != expWarnings;
+            boolean bad = grand != expGrand || heldCases != expScalar || warningsSize != expWarnings;
             if (crashed) crashedRuns++;
             if (bad) wrong++;
             if ((crashed || bad) && shown++ < 10) {
                 System.out.println("run " + i + ": grand " + grand + " (expected " + expGrand + "), held cases "
-                        + job.heldCases.get() + " (expected " + expScalar + "), held-run notes " + job.warnings.size()
+                        + heldCases + " (expected " + expScalar + "), held-run notes " + warningsSize
                         + " (expected " + expWarnings + ")" + (crashed ? ", a worker thread crashed" : ""));
             }
         }
