@@ -32,11 +32,11 @@ public class BatchTally {
         }
     }
 
-    // Read one log file and return its shippable totals, held cases and held-run notes.
+    // Read one log file and return its shippable totals, held cases and held runs.
     FileResult processFile(Path f) throws IOException {
         Map<String, Long> shippable = new HashMap<>();
         long heldCases = 0;
-        List<String> warnings = new ArrayList<>();
+        List<HeldRun> heldRuns = new ArrayList<>();
         try (BufferedReader r = openLog(f)) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -49,11 +49,11 @@ public class BatchTally {
                     shippable.merge(key, value, Long::sum);
                 } else if (type == RecordType.QUALITY_HOLD) {
                     heldCases += value;
-                    warnings.add("Held: " + value + " cases on " + key + ", run " + id);
+                    heldRuns.add(new HeldRun(key, id, value));
                 }
             }
         }
-        return new FileResult(shippable, heldCases, warnings);
+        return new FileResult(shippable, heldCases, heldRuns);
     }
 
     TallyResult tally(int threads) throws IOException, InterruptedException {
@@ -65,7 +65,7 @@ public class BatchTally {
 
             Map<String, Long> totals = new HashMap<>();
             long heldCases = 0L;
-            Set<String> warnings = new HashSet<>();
+            Set<HeldRun> heldRuns = new HashSet<>();
             for (int i = 0; i < futures.size(); i++) {
                 Path f = files.get(i);
                 FileResult part;
@@ -82,9 +82,9 @@ public class BatchTally {
                 }
                 part.shippable().forEach((line, cases) -> totals.merge(line, cases, Long::sum));
                 heldCases += part.heldCases();
-                warnings.addAll(part.warnings());
+                heldRuns.addAll(part.heldRuns());
             }
-            return new TallyResult(totals, heldCases, warnings);
+            return new TallyResult(totals, heldCases, heldRuns);
         } finally {
             shutdownAndAwaitTermination(pool);
         }
@@ -97,7 +97,7 @@ public class BatchTally {
                 .sorted(Map.Entry.comparingByKey())
                 .forEach(e -> System.out.println("  " + e.getKey() + ": " + e.getValue()));
         System.out.println("Held cases: " + result.heldCases()
-                + " (" + result.warnings().size() + " held runs)");
+                + " (" + result.heldRuns().size() + " held runs)");
         System.out.println("Grand shippable total: " + result.grand());
     }
 
@@ -187,13 +187,13 @@ public class BatchTally {
             }
             long heldCases = result.heldCases();
             long grand = result.grand();
-            long warningsSize = result.warnings().size();
-            boolean bad = grand != expGrand || heldCases != expScalar || warningsSize != expWarnings;
+            long heldRunsSize = result.heldRuns().size();
+            boolean bad = grand != expGrand || heldCases != expScalar || heldRunsSize != expWarnings;
             if (bad) {
                 wrong++;
                 if (shown++ < 10) {
                     System.out.println("run " + i + ": grand " + grand + " (expected " + expGrand + "), held cases "
-                            + heldCases + " (expected " + expScalar + "), held-run notes " + warningsSize
+                            + heldCases + " (expected " + expScalar + "), held-run notes " + heldRunsSize
                             + " (expected " + expWarnings + ")");
                 }
             }
