@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -59,5 +60,17 @@ class BatchTallyTest {
         try (var files = Files.list(dir)) {
             assertEquals(List.of(report), files.toList());
         }
+    }
+
+    @Test
+    void tally_perLineTotalsMatchGenerator() throws IOException, InterruptedException {
+        Map<String, Long> expected = Files.readAllLines(BatchTally.DEFAULT_DATA_DIR.resolve("EXPECTED_LINES.txt"))
+                .stream()
+                .map(row -> row.split(","))
+                .collect(Collectors.toMap(row -> row[0], row -> Long.parseLong(row[1])));
+
+        TallyResult result = new BatchTally(BatchTally.DEFAULT_DATA_DIR).tally(BatchTally.THREADS);
+
+        assertEquals(expected, result.totals());
     }
 }
