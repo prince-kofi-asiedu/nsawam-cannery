@@ -16,7 +16,7 @@ public class BatchTally {
     static final Path DATA = Paths.get("data");
 
     // Shared tallies. These are final, so they are safe to share... right?
-    final Map<String, Long> totals = new HashMap<>();   // shippable cases per production line
+    final Map<String, Long> totals = new ConcurrentHashMap<>();   // shippable cases per production line
     long heldCases = 0;                                   // quality-hold cases, counted apart
     final List<String> warnings = new ArrayList<>();     // one note per held run, for the morning shift
 
@@ -46,7 +46,7 @@ public class BatchTally {
                 String type = p[2];
                 long value = Long.parseLong(p[3]);
                 if (type.equals("STANDARD")) {
-                    totals.put(key, totals.getOrDefault(key, 0L) + value);
+                    totals.merge(key, value, Long::sum);
                 } else if (type.equals("QUALITY_HOLD")) {
                     heldCases = heldCases + value;
                     addWarning("Held: " + value + " cases on " + key + ", run " + id);
