@@ -7,11 +7,13 @@ class HeldRunTest {
 
     @Test
     void shiftOrder_sortsByLineThenShiftThenRunNumerically() {
-        List<String> sorted = List.of("LINE_B-S1-1", "LINE_A-S10-1", "LINE_A-S2-10", "LINE_A-S2-5").stream()
-                .map(id -> new HeldRun(id.substring(0, 6), RunId.parse(id), 1))
-                .sorted(HeldRun.SHIFT_ORDER)
-                .map(h -> h.runId().text())
-                .toList();
+        List<HeldRun> runs = List.of(
+                new HeldRun("LINE_B", RunId.parse("LINE_B-S1-1"), 1),
+                new HeldRun("LINE_A", RunId.parse("LINE_A-S10-1"), 1),
+                new HeldRun("LINE_A", RunId.parse("LINE_A-S2-10"), 1),
+                new HeldRun("LINE_A", RunId.parse("LINE_A-S2-5"), 1));
+
+        List<String> sorted = runs.stream().sorted(HeldRun.SHIFT_ORDER).map(h -> h.runId().text()).toList();
 
         assertEquals(List.of("LINE_A-S2-5", "LINE_A-S2-10", "LINE_A-S10-1", "LINE_B-S1-1"), sorted);
     }
