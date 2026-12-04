@@ -1,8 +1,10 @@
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -17,6 +19,7 @@ public class BatchTally {
     static final int FILES = 150;
     static final int RECORDS_PER_FILE = 60;
     static final Path DATA = Paths.get("data");
+    static final Path HELD_RUNS_REPORT = Paths.get("held-runs.csv");
 
     // Counts every log reader opened and closed. The stress mode reports them.
     static final AtomicInteger READERS_OPENED = new AtomicInteger();
@@ -91,6 +94,8 @@ public class BatchTally {
     }
 
     void runOnce() throws IOException, InterruptedException {
+        // A failed night must leave no list rather than yesterday's.
+        Files.deleteIfExists(HELD_RUNS_REPORT);
         TallyResult result = tally(8);
         System.out.println("Shippable cases per line:");
         result.totals().entrySet().stream()
@@ -99,6 +104,22 @@ public class BatchTally {
         System.out.println("Held cases: " + result.heldCases()
                 + " (" + result.heldRuns().size() + " held runs)");
         System.out.println("Grand shippable total: " + result.grand());
+        writeHeldRuns(result.heldRuns(), HELD_RUNS_REPORT);
+    }
+
+    // Writes the held-run list for the morning shift. The list goes to a temp file first
+    // and is moved into place in one step, so the report is never seen half-written.
+    static void writeHeldRuns(Set<HeldRun> heldRuns, Path report) throws IOException {
+        StringBuilder text = new StringBuilder("line,run,cases\n");
+        heldRuns.stream().sorted(HeldRun.SHIFT_ORDER).forEach(h ->
+                text.append(h.line()).append(',').append(h.runId()).append(',').append(h.cases()).append('\n'));
+        Path tmp = Files.createTempFile(report.toAbsolutePath().getParent(), "held-runs", ".tmp");
+        try {
+            Files.writeString(tmp, text, StandardCharsets.UTF_8);
+            Files.move(tmp, report, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
     static BufferedReader openLog(Path f) throws IOException {
