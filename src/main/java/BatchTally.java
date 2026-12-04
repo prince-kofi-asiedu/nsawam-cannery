@@ -6,7 +6,6 @@ import java.nio.file.Paths;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 // Nsawam Cannery: nightly production tally.
 // Reads the day's shift logs, one file per production line per shift, and totals
@@ -23,7 +22,7 @@ public class BatchTally {
     static final AtomicInteger READERS_OPENED = new AtomicInteger();
     static final AtomicInteger READERS_CLOSED = new AtomicInteger();
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws IOException, InterruptedException {
         String cmd = args.length > 0 ? args[0] : "run";
         switch (cmd) {
             case "generate" -> generate();
@@ -33,12 +32,12 @@ public class BatchTally {
         }
     }
 
-    // Read one log file and add its records to the shared tallies.
+    // Read one log file and return its shippable totals, held cases and held-run notes.
     FileResult processFile(Path f) throws IOException {
         Map<String, Long> shippable = new HashMap<>();
         long heldCases = 0;
         List<String> warnings = new ArrayList<>();
-        try(BufferedReader r = openLog(f)) {
+        try (BufferedReader r = openLog(f)) {
             String line;
             while ((line = r.readLine()) != null) {
                 String[] p = line.split(",");
@@ -49,8 +48,8 @@ public class BatchTally {
                 if (type == RecordType.STANDARD) {
                     shippable.merge(key, value, Long::sum);
                 } else if (type == RecordType.QUALITY_HOLD) {
-                      heldCases += value;
-                      warnings.add("Held: " + value + " cases on " + key + ", run " + id);
+                    heldCases += value;
+                    warnings.add("Held: " + value + " cases on " + key + ", run " + id);
                 }
             }
         } catch (IOException e) {
@@ -60,7 +59,7 @@ public class BatchTally {
         return new FileResult(shippable, heldCases, warnings);
     }
 
-    TallyResult tally(int threads) throws Exception {
+    TallyResult tally(int threads) throws IOException, InterruptedException {
         List<Path> files = listData();
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {
@@ -92,10 +91,9 @@ public class BatchTally {
         } finally {
             shutdownAndAwaitTermination(pool);
         }
-
     }
 
-    void runOnce() throws Exception {
+    void runOnce() throws IOException, InterruptedException {
         TallyResult result = tally(8);
         System.out.println("Shippable cases per line:");
         result.totals().entrySet().stream()
@@ -173,7 +171,7 @@ public class BatchTally {
     }
 
     // ---------------------------------------------------------------- stress
-    static void stress(int runs, int threads) throws Exception {
+    static void stress(int runs, int threads) throws IOException, InterruptedException {
         String[] e = Files.readString(DATA.resolve("EXPECTED.txt")).trim().split(",");
         long expGrand = Long.parseLong(e[0]), expScalar = Long.parseLong(e[1]);
         int expWarnings = Integer.parseInt(e[2]);
