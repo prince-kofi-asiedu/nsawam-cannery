@@ -52,9 +52,6 @@ public class BatchTally {
                     warnings.add("Held: " + value + " cases on " + key + ", run " + id);
                 }
             }
-        } catch (IOException e) {
-            System.out.println("could not read " + f + ": " + e.getMessage());
-            throw e;
         }
         return new FileResult(shippable, heldCases, warnings);
     }
