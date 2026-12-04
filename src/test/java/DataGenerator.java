@@ -20,7 +20,7 @@ public class DataGenerator {
             for (Path p : ds) Files.delete(p);
         }
         Random rnd = new Random(42);
-        long expectedGrand = 0, expectedScalar = 0;
+        long expectedGrand = 0, expectedHeldCases = 0;
         Set<String> expectedWarnings = new HashSet<>();
         for (int i = 0; i < FILES; i++) {
             StringBuilder sb = new StringBuilder();
@@ -31,7 +31,7 @@ public class DataGenerator {
                 long cases = 40 + rnd.nextInt(121);
                 if (rnd.nextInt(12) == 0) {
                     sb.append(lineId).append(',').append(runId).append(",QUALITY_HOLD,").append(cases).append('\n');
-                    expectedScalar += cases;
+                    expectedHeldCases += cases;
                     expectedWarnings.add("Held: " + cases + " cases on " + lineId + ", run " + runId);
                 } else {
                     sb.append(lineId).append(',').append(runId).append(",STANDARD,").append(cases).append('\n');
@@ -41,8 +41,8 @@ public class DataGenerator {
             Files.writeString(data.resolve(String.format("%s_shift%02d.log", lineId, shift)), sb.toString());
         }
         Files.writeString(data.resolve("EXPECTED.txt"),
-                expectedGrand + "," + expectedScalar + "," + expectedWarnings.size() + "\n");
+                expectedGrand + "," + expectedHeldCases + "," + expectedWarnings.size() + "\n");
         System.out.println("Generated " + FILES + " files. Expected: grand total " + expectedGrand
-                + ", held cases " + expectedScalar + ", " + expectedWarnings.size() + " held-run notes.");
+                + ", held cases " + expectedHeldCases + ", " + expectedWarnings.size() + " held-run notes.");
     }
 }
