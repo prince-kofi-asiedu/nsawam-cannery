@@ -16,6 +16,7 @@
   8. [Methods declare the exceptions they really throw](#8-methods-declare-the-exceptions-they-really-throw)
   9. [Held runs are `HeldRun` records, not strings](#9-held-runs-are-heldrun-records-not-strings)
   10. [Improvement: the held-run list is written to `held-runs.csv`](#10-improvement-the-held-run-list-is-written-to-held-runscsv)
+  11. [The test tools are kept apart from the job](#11-the-test-tools-are-kept-apart-from-the-job)
   - [Adding rework runs safely](#adding-rework-runs-safely)
 - [Diagnosis](DIAGNOSIS.md), committed before the first code change
 
@@ -33,42 +34,48 @@ Plain Java, no external dependencies. You need JDK 21. Sample data is already in
 
 ```bash
 javac -d target/classes src/main/java/*.java
+javac -cp target/classes -d target/test-classes src/test/java/*.java
 
-# run the job once: prints the line totals and writes the held-run list to held-runs.csv
-java -cp target/classes BatchTally run
+# run the job once: prints the line totals and writes the held-run list
+# (defaults: reads data/, writes held-runs.csv)
+java -cp target/classes BatchTally [data-dir] [report-path]
 
 # reproduce the failures: runs the job many times and compares each result
 # with the known correct answer (default 200 runs on 16 threads)
-java -cp target/classes BatchTally stress
-java -cp target/classes BatchTally stress 500 8     # runs, then threads
+java -cp target/classes:target/test-classes StressHarness
+java -cp target/classes:target/test-classes StressHarness 500 8     # runs, then threads
 
 # regenerate the sample data (optional; rewrites data/ and the expected answer)
-java -cp target/classes BatchTally generate
+java -cp target/classes:target/test-classes DataGenerator
 ```
 
-`stress` is the evidence. It reports how many runs came out wrong, how many had a worker
+On Windows, separate the classpath with `;` in place of `:`.
+
+`StressHarness` is the evidence. It reports how many runs came out wrong, how many had a worker
 thread crash, and how many log readers were opened and closed.
 
 ## Stress results
 
 Correct answer (`data/EXPECTED.txt`): 822,257 shippable cases, 73,815 held cases,
-740 held runs. "Before" is the starter code; the full output is in DIAGNOSIS.md.
+740 held runs. "Before" is the starter code, where the harness was `BatchTally stress`; the
+full output is in DIAGNOSIS.md.
 
-| Command | Before: wrong | Before: crashed | Before: readers opened / closed | After: wrong | After: crashed | After: readers opened / closed |
+| Runs, threads | Before: wrong | Before: crashed | Before: readers opened / closed | After: wrong | After: crashed | After: readers opened / closed |
 |---|---|---|---|---|---|---|
-| `stress` (200 runs, 16 threads) | 200 of 200 | 37 to 53 | 30,000 / 0 | 0 of 200 | 0 | 30,000 / 30,000 |
-| `stress 500 8` | 500 of 500 | 112 to 136 | 75,000 / 0 | 0 of 500 | 0 | 75,000 / 75,000 |
-| `stress 200 2` | 200 of 200 | 7 to 14 | 30,000 / 0 | 0 of 200 | 0 | 30,000 / 30,000 |
-| `stress 200 1` | 0 of 200 | 0 | 30,000 / 0 | 0 of 200 | 0 | 30,000 / 30,000 |
+| 200, 16 (default) | 200 of 200 | 37 to 53 | 30,000 / 0 | 0 of 200 | 0 | 30,000 / 30,000 |
+| 500, 8 | 500 of 500 | 112 to 136 | 75,000 / 0 | 0 of 500 | 0 | 75,000 / 75,000 |
+| 200, 2 | 200 of 200 | 7 to 14 | 30,000 / 0 | 0 of 200 | 0 | 30,000 / 30,000 |
+| 200, 1 | 0 of 200 | 0 | 30,000 / 0 | 0 of 200 | 0 | 30,000 / 30,000 |
 
-After: `stress` was run 5 times and `stress 500 8` 5 times, all with the same result.
+After: the default run and the 500-run, 8-thread run were each repeated 5 times, all with
+the same result.
 
 ```text
-$ java -cp target/classes BatchTally stress
+$ java -cp target/classes:target/test-classes StressHarness
 --- 200 runs on 16 threads: 0 wrong, 0 with a crashed worker, 200 correct
 --- log readers opened: 30000, closed: 30000
 
-$ java -cp target/classes BatchTally stress 500 8
+$ java -cp target/classes:target/test-classes StressHarness 500 8
 --- 500 runs on 8 threads: 0 wrong, 0 with a crashed worker, 500 correct
 --- log readers opened: 75000, closed: 75000
 ```
@@ -158,7 +165,7 @@ matched neither check and its cases vanished without an error. Now:
   An `if` / `else if`, or a plain `switch` statement, would compile with a
   value missing and silently skip it.
 
-`generate` still writes the type names as plain text, on purpose. The test data
+`DataGenerator` still writes the type names as plain text, on purpose. The test data
 stays independent of the code that reads it, so if the two ever drift apart the
 parser catches it, and bad types can still be written into test data on purpose.
 
@@ -185,7 +192,7 @@ totals are void, so there is no point reading the rest.
 
 ## 8. Methods declare the exceptions they really throw
 
-**Chosen:** `main`, `tally`, `runOnce` and `stress` declare
+**Chosen:** `main`, `tally`, `runOnce` and `StressHarness.main` declare
 `IOException, InterruptedException` instead of `throws Exception`.
 
 **Why:** the signature now tells the caller what can go wrong, and the compiler
@@ -194,15 +201,19 @@ caller instead of disappearing into a catch-all.
 
 ## 9. Held runs are `HeldRun` records, not strings
 
-**Chosen:** `record HeldRun(String line, String runId, long cases)`, collected in
-a `Set`.
+**Chosen:** `record HeldRun(String line, RunId runId, long cases)`, collected in
+a `Set`. `RunId.parse` reads the shift and run numbers out of the ID text
+(`<line>-S<shift>-<run>`) once, when the log line is read.
 
-**Instead of:** the formatted text `"Held: <cases> cases on <line>, run <runId>"`.
+**Instead of:** the formatted text `"Held: <cases> cases on <line>, run <runId>"`,
+or a plain `String` run ID split apart each time the report is sorted.
 
 **Why:** the data stays data until it is written out. Records compare by their
-fields, so the set removes duplicates exactly as the strings did (stress still
-counts 740). The report can sort by shift and run as numbers, so shift 2 comes
-before shift 10, which sorting the text gets wrong.
+fields, so the set removes duplicates exactly as the strings did (the stress
+harness still counts 740). The report can sort by shift and run as numbers, so
+shift 2 comes before shift 10, which sorting the text gets wrong. Parsing once
+means a run ID in the wrong format fails its file while it is read, with the
+file named (decision 7), not later in the middle of the sort.
 
 ## 10. Improvement: the held-run list is written to `held-runs.csv`
 
@@ -216,6 +227,21 @@ Deleting first means a failed night leaves no list at all, rather than
 yesterday's list looking like today's. The temp file sits in the same folder
 because an atomic move cannot cross drives, and `finally` removes it if the
 write fails.
+
+## 11. The test tools are kept apart from the job
+
+**Chosen:** `BatchTally` holds only the nightly job. It takes an optional data
+folder and report path (`BatchTally [data-dir] [report-path]`), and its thread
+count is the constant `THREADS`. `StressHarness` and `DataGenerator` have their
+own `main` methods in `src/test/java`.
+
+**Instead of:** `generate` and `stress` subcommands on `BatchTally`.
+
+**Why:** the shipped job no longer carries test code, and Maven leaves
+`src/test/java` out of the jar. The reader counters stay in `openLog`, because
+they are the only way the harness can show every reader is closed (decision 4).
+Moving them out would mean adding a hook to the job, which is more code than the
+two counters.
 
 ## Adding rework runs safely
 
