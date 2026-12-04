@@ -34,7 +34,7 @@ public class BatchTally {
     }
 
     // Read one log file and add its records to the shared tallies.
-    FileResult processFile(Path f) {
+    FileResult processFile(Path f) throws IOException {
         Map<String, Long> shippable = new HashMap<>();
         long heldCases = 0;
         List<String> warnings = new ArrayList<>();
@@ -55,6 +55,7 @@ public class BatchTally {
             }
         } catch (IOException e) {
             System.out.println("could not read " + f + ": " + e.getMessage());
+            throw e;
         }
         return new FileResult(shippable, heldCases, warnings);
     }
