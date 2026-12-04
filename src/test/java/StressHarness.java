@@ -1,8 +1,6 @@
 import java.io.IOException;
 import java.nio.file.Files;
 
-// Runs the tally many times against data/ and compares each result with data/EXPECTED.txt.
-// Usage: StressHarness [runs] [threads], default 200 runs on 16 threads.
 public class StressHarness {
 
     public static void main(String[] args) throws IOException, InterruptedException {

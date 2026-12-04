@@ -30,7 +30,6 @@ public class BatchTally {
     static final Path DEFAULT_REPORT = Paths.get("held-runs.csv");
     static final int THREADS = 8;
 
-    // Counts every log reader opened and closed. StressHarness reports them.
     static final AtomicInteger READERS_OPENED = new AtomicInteger();
     static final AtomicInteger READERS_CLOSED = new AtomicInteger();
 
@@ -46,7 +45,6 @@ public class BatchTally {
         new BatchTally(dataDir).runOnce(report);
     }
 
-    // Read one log file and return its shippable totals, held cases and held runs.
     FileResult processFile(Path f) throws IOException {
         Map<String, Long> shippable = new HashMap<>();
         long heldCases = 0;
@@ -123,8 +121,6 @@ public class BatchTally {
         System.out.println("Held runs can be viewed in " + report);
     }
 
-    // Writes the held-run list for the morning shift. The list goes to a temp file first
-    // and is moved into place in one step, so the report is never seen half-written.
     static void writeHeldRuns(Set<HeldRun> heldRuns, Path report) throws IOException {
         StringBuilder text = new StringBuilder("line,run,cases\n");
         heldRuns.stream().sorted(HeldRun.SHIFT_ORDER).forEach(h ->
