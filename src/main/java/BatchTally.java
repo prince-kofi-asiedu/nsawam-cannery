@@ -44,11 +44,11 @@ public class BatchTally {
                 String[] p = line.split(",");
                 String key = p[0];
                 String id = p[1];
-                String type = p[2];
+                RecordType type = RecordType.valueOf(p[2]);
                 long value = Long.parseLong(p[3]);
-                if (type.equals("STANDARD")) {
+                if (type == RecordType.STANDARD) {
                     totals.merge(key, value, Long::sum);
-                } else if (type.equals("QUALITY_HOLD")) {
+                } else if (type == RecordType.QUALITY_HOLD) {
                       heldCases.addAndGet(value);
                     addWarning("Held: " + value + " cases on " + key + ", run " + id);
                 }
