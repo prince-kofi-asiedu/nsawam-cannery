@@ -40,8 +40,8 @@ javac -cp target/classes -d target/test-classes src/test/java/*.java
 # (defaults: reads data/, writes held-runs.csv)
 java -cp target/classes BatchTally [data-dir] [report-path]
 
-# reproduce the failures: runs the job many times and compares each result
-# with the known correct answer (default 200 runs on 16 threads)
+# reproduce the failures: runs the job many times on data/ and compares each
+# result with data/EXPECTED.txt (default 200 runs on 16 threads)
 java -cp target/classes:target/test-classes StressHarness
 java -cp target/classes:target/test-classes StressHarness 500 8     # runs, then threads
 
@@ -49,8 +49,9 @@ java -cp target/classes:target/test-classes StressHarness 500 8     # runs, then
 java -cp target/classes:target/test-classes DataGenerator
 ```
 
-On Windows (PowerShell, cmd or Git Bash), `java` separates classpath entries with `;`.
-Quote the classpath, or the shell reads `;` as the end of the command:
+On Windows, `java` separates classpath entries with `;`. Quote the classpath in
+PowerShell and Git Bash, which otherwise read `;` as the end of the command. In cmd the
+quotes are optional.
 
 ```powershell
 java -cp "target/classes;target/test-classes" StressHarness
@@ -59,6 +60,11 @@ java -cp "target/classes;target/test-classes" DataGenerator
 ```
 
 With `:` on Windows, `java` fails with `Could not find or load main class StressHarness`.
+
+`StressHarness` and `DataGenerator` always use `data/`. Only `BatchTally` takes a data folder.
+
+With Maven, `mvn package` compiles both folders and builds
+`target/nsawam-cannery.jar`, which holds only the job's classes.
 
 `StressHarness` is the evidence. It reports how many runs came out wrong, how many had a worker
 thread crash, and how many log readers were opened and closed.
@@ -186,6 +192,9 @@ no more files start, then unwraps the cause with a pattern `switch`:
 - `RuntimeException` (a bad line, for example) becomes an `IllegalStateException`
   with the file path.
 - `Error` (such as `OutOfMemoryError`) is rethrown unchanged.
+- Any other exception becomes an `IllegalStateException` with the file path. None
+  can occur today, because `processFile` throws only `IOException`, but the
+  `switch` must cover every case to compile.
 
 `processFile` no longer catches read errors itself.
 
@@ -226,9 +235,12 @@ file named (decision 7), not later in the middle of the sort.
 
 ## 10. Improvement: the held-run list is written to `held-runs.csv`
 
-**Chosen:** `runOnce` deletes the old report before the tally starts. After a
-good tally, `writeHeldRuns` writes the list, sorted by `HeldRun.SHIFT_ORDER`, to a
-temp file in the same folder and moves it into place with `ATOMIC_MOVE`.
+**Chosen:** the report goes to `held-runs.csv` unless a `report-path` argument
+names another file. `runOnce` deletes the old report before the tally starts.
+After a good tally, `writeHeldRuns` writes the list, sorted by
+`HeldRun.SHIFT_ORDER`, to a temp file in the same folder and moves it into place
+with `ATOMIC_MOVE`. A report path with no parent folder is rejected with an
+`IllegalArgumentException` before the temp file is created.
 
 **Why:** the morning shift needs the held runs as a file they can open, not as
 console output. The atomic move means nobody ever opens a half-written list.
