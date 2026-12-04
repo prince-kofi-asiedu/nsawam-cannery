@@ -63,16 +63,20 @@ With `:` on Windows, `java` fails with `Could not find or load main class Stress
 
 `StressHarness` and `DataGenerator` always use `data/`. Only `BatchTally` takes a data folder.
 
-With Maven, `mvn package` compiles both folders and builds
-`target/nsawam-cannery.jar`, which holds only the job's classes.
+With Maven, `mvn test` runs the JUnit 5 tests in `src/test/java`, and `mvn package` runs
+them too before it builds `target/nsawam-cannery.jar`, which holds only the job's classes.
+The tests cover `processFile` on good, short and non-numeric lines, the held-run sort order,
+`writeHeldRuns`, and the shippable total of each line against `data/EXPECTED_LINES.txt`.
 
-`StressHarness` is the evidence. It reports how many runs came out wrong, how many had a worker
-thread crash, and how many log readers were opened and closed.
+`StressHarness` is the evidence for the concurrency fixes. It reports how many runs came out
+wrong, how many had a worker thread crash, and how many log readers were opened and closed.
+It checks only the three aggregate numbers, so the per-line totals are left to the tests.
 
 ## Stress results
 
 Correct answer (`data/EXPECTED.txt`): 822,257 shippable cases, 73,815 held cases,
-740 held runs. "Before" is the starter code, where the harness was `BatchTally stress`; the
+740 held runs. Per line (`data/EXPECTED_LINES.txt`): LINE_A 272,569, LINE_B 275,978,
+LINE_C 273,710. "Before" is the starter code, where the harness was `BatchTally stress`; the
 full output is in DIAGNOSIS.md.
 
 | Runs, threads | Before: wrong | Before: crashed | Before: readers opened / closed | After: wrong | After: crashed | After: readers opened / closed |
